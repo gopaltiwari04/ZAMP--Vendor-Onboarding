@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import pytest
 from pypdf import PdfReader
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.security import create_access_token
@@ -292,6 +292,11 @@ def test_db_factory(tmp_path: Path):
         connect_args={"check_same_thread": False},
         future=True,
     )
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
     Base.metadata.create_all(bind=engine)
     SessionTesting = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
     db = SessionTesting()

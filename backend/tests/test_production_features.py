@@ -297,6 +297,17 @@ async def test_email_service_resend_smtp_override_and_anti_tipping(test_db_facto
     # Live mode with EMAIL_OVERRIDE_TO + Resend failure -> SMTP fallback
     db = test_db_factory()
     try:
+        db.add(
+            OnboardingCase(
+                case_id="CASE-EMAIL1",
+                status="Pending",
+                declared_jurisdiction="US",
+                legal_name="Test Corp",
+                entity_type="llc",
+                contact_email="real-vendor@example.com",
+            )
+        )
+        db.commit()
         monkeypatch.setattr(settings, "email_mode", "live")
         monkeypatch.setattr(settings, "resend_api_key", "re_test_123")
         monkeypatch.setattr(settings, "smtp_host", "smtp.test.local")
@@ -472,6 +483,7 @@ async def test_webhooks_cron_recovery_and_demo_reset(test_app, admin_headers, mo
                 created_at=old_ts,
             )
             db.add(c)
+            db.flush()
             ver = SubmissionVersion(
                 version_id="VER-STALE",
                 case_id="CASE-STALEPEND",
@@ -485,6 +497,7 @@ async def test_webhooks_cron_recovery_and_demo_reset(test_app, admin_headers, mo
                 },
             )
             db.add(ver)
+            db.flush()
             r_stale = ValidationRun(
                 run_id="RUN-STALE",
                 case_id="CASE-STALEPEND",
@@ -522,6 +535,25 @@ async def test_webhooks_cron_recovery_and_demo_reset(test_app, admin_headers, mo
         reset_resp = await client.post("/api/demo/reset")
         assert reset_resp.status_code == 200
         assert (await client.get("/api/cases")).json() == []
+
+
+@pytest.mark.asyncio
+async def test_unhandled_exception_preserves_cors_headers(test_app):
+    from starlette.routing import Route
+
+    def boom(_request):
+        raise RuntimeError("boom_test")
+
+    test_app.router.routes.append(Route("/api/_test_boom", boom, methods=["GET"]))
+    transport = ASGITransport(app=test_app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(
+            "/api/_test_boom",
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert resp.status_code == 500
+        assert "Internal server error" in resp.json()["detail"]
+        assert resp.headers.get("access-control-allow-origin") == "http://localhost:3000"
 
 
 def test_alembic_upgrade_head_on_fresh_sqlite(tmp_path: Path, monkeypatch):

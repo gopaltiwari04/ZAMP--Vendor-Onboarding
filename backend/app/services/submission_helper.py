@@ -142,9 +142,12 @@ async def create_initial_case_records(
     )
 
     db.add(case)
+    db.flush()
     db.add(version)
+    db.flush()
     db.add_all(saved_docs)
     db.add(run)
+    db.flush()
     db.add(intake_event)
     db.commit()
     return case, run, protected_slots
@@ -265,8 +268,10 @@ async def create_resubmission_records(
     )
 
     db.add(version)
+    db.flush()
     db.add_all(new_docs)
     db.add(run)
+    db.flush()
     db.add(resub_event)
     db.commit()
     return version, run, unchanged_failed_slots, protected_slots

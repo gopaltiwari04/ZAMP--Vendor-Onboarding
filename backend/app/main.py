@@ -14,6 +14,7 @@ from app.api.routes import router as api_router
 from app.auth.routes import router as auth_router
 from app.config import settings
 from app.database import SessionLocal, init_db
+from app.logging_config import logger
 from app.rate_limit import limiter
 from app.seed import seed_reference_data
 from app.services.pipeline import recover_stale_runs
@@ -52,8 +53,18 @@ def create_app() -> FastAPI:
         )
 
     @app.middleware("http")
-    async def add_security_headers(request: Request, call_next):
-        response = await call_next(request)
+    async def add_security_headers_and_error_json(request: Request, call_next):
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            logger.exception(
+                "Unhandled server exception",
+                extra={"extra_data": {"method": request.method, "path": request.url.path}},
+            )
+            response = JSONResponse(
+                status_code=500,
+                content={"detail": f"Internal server error ({type(exc).__name__})."},
+            )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
